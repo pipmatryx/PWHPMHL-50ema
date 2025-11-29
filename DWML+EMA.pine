@@ -1,0 +1,106 @@
+//@version=5
+indicator("Pip Matryx Confor - EMA50 + Weekly/Monthly", overlay=true, max_lines_count=500)
+
+// =======================
+//      EMA Section
+// =======================
+ema50 = ta.ema(close, 50)
+
+// Cyberpunk Colors
+ema50_color = color.rgb(255, 0, 0)  // Neon Pink
+
+// Plot EMA 50
+plot(ema50, color=ema50_color, linewidth=1, title="EMA 50")
+
+// =======================
+//      Weekly & Monthly HL Section
+// =======================
+
+// Constants
+var WEEKLY_LINE_STYLE   = line.style_dashed
+var WEEKLY_LINE_WIDTH   = 1
+var MONTHLY_LINE_STYLE  = line.style_dashed
+var MONTHLY_LINE_WIDTH  = 1
+
+// Inputs
+i_isWeeklyEnabled   = input(true, "Weekly")
+i_weeklyColor       = input(color.orange, "")
+i_weeklyLookback    = input.int(1, "", 1)
+i_isMonthlyEnabled  = input(true, "Monthly")
+i_monthlyColor      = input(color.red, "")
+i_monthlyLookback   = input.int(1, "", 1)
+i_areHeadsEnabled   = input(false, "Show Projections")
+i_rightOffset       = input.int(20, "", 1)
+i_hasGradient       = input(true, "Show Gradient")
+
+var a_lastHighs = array.new_float(2)
+var a_lastLows  = array.new_float(2)
+
+// Determine if levels should be shown
+canShowWeekly   = i_isWeeklyEnabled and (timeframe.isintraday or timeframe.isdaily)
+canShowMonthly  = i_isMonthlyEnabled and not timeframe.ismonthly
+
+[weeklyTime, weeklyHigh, weeklyLow, isLastWeekly]   = request.security(syminfo.tickerid, 'W', [time, high, low, barstate.islast], lookahead=barmerge.lookahead_on)
+[monthlyTime, monthlyHigh, monthlyLow, isLastMonthly] = request.security(syminfo.tickerid, 'M', [time, high, low, barstate.islast], lookahead=barmerge.lookahead_on)
+
+hasWeeklyTimeChanged  = weeklyTime != weeklyTime[1]
+hasMonthlyTimeChanged = monthlyTime != monthlyTime[1]
+
+// Functions
+f_getRightBarIndex() => bar_index + i_rightOffset
+
+f_draw(_isNew, _h, _l, _lookback, _color, _style, _width) =>
+    var line _high  = na
+    var line _low   = na
+    var _highs      = array.new_line()
+    var _lows       = array.new_line()
+    _end            = i_areHeadsEnabled ? f_getRightBarIndex() : bar_index
+
+    if _isNew
+        line.set_x2(_high, _end)
+        line.set_x2(_low, _end)
+
+        if i_hasGradient
+            _size = array.size(_highs)
+            if _size > 1
+                for i = 0 to _size - 1
+                    _c = color.from_gradient(i, 0, _size - 1, color.new(_color, 100), color.new(_color, 0))
+                    line.set_color(array.get(_highs, i), _c)
+                    line.set_color(array.get(_lows, i), _c)
+
+        _high := line.new(bar_index, _h, bar_index, _h, color=_color, style=_style, width=_width)
+        _low  := line.new(bar_index, _l, bar_index, _l, color=_color, style=_style, width=_width)
+        array.push(_highs, _high)
+        array.push(_lows, _low)
+
+        if array.size(_highs) > _lookback + 1
+            line.delete(array.shift(_highs))
+            line.delete(array.shift(_lows))
+
+        if i_areHeadsEnabled and barstate.islast and array.size(_highs) > 1
+            for i = 0 to array.size(_highs) - 2
+                line.set_x2(array.get(_highs, i), f_getRightBarIndex())
+                line.set_x2(array.get(_lows, i), f_getRightBarIndex())
+
+// Logic to store highs/lows
+if canShowWeekly and hasWeeklyTimeChanged and not isLastWeekly
+    array.set(a_lastHighs, 0, weeklyHigh)
+    array.set(a_lastLows, 0, weeklyLow)
+
+if canShowMonthly and hasMonthlyTimeChanged and not isLastMonthly
+    array.set(a_lastHighs, 1, monthlyHigh)
+    array.set(a_lastLows, 1, monthlyLow)
+
+// Plotting
+if canShowMonthly
+    f_draw(hasMonthlyTimeChanged, monthlyHigh, monthlyLow, i_monthlyLookback, i_monthlyColor, MONTHLY_LINE_STYLE, MONTHLY_LINE_WIDTH)
+
+if canShowWeekly
+    f_draw(hasWeeklyTimeChanged, weeklyHigh, weeklyLow, i_weeklyLookback, i_weeklyColor, WEEKLY_LINE_STYLE, WEEKLY_LINE_WIDTH)
+
+// Invisible plots for data window
+plot(array.get(a_lastHighs, 0), "WH", color.new(i_weeklyColor, 100), editable=false)
+plot(array.get(a_lastLows, 0), "WL", color.new(i_weeklyColor, 100), editable=false)
+plot(array.get(a_lastHighs, 1), "MH", color.new(i_monthlyColor, 100), editable=false)
+plot(array.get(a_lastLows, 1), "ML", color.new(i_monthlyColor, 100), editable=false)
+
